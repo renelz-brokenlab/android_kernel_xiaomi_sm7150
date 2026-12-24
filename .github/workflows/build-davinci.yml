@@ -1,0 +1,48 @@
+name: 2 - Build davinci
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: finasu
+
+      - name: Dependensi
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install bc bison flex libssl-dev libelf-dev cpio kmod zip \
+            device-tree-compiler python3 binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
+
+      - name: Toolchain Clang
+        run: git clone --depth=1 https://gitlab.com/itsshashanksp/android_prebuilts_clang_host_linux-x86_clang-r547379.git "$HOME/clang"
+
+      - name: Build
+        run: |
+          set -o pipefail
+          export PATH="$HOME/clang/bin:$PATH"
+          M="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          make $M vendor/davinci_perf_defconfig
+          make $M -j"$(nproc)" 2>&1 | tee build.log
+
+      - name: Siapkan zip AnyKernel3
+        run: |
+          git clone --depth=1 -b davinci https://github.com/itsshashanksp/AnyKernel3.git ak
+          B=out/arch/arm64/boot
+          cp "$B/Image.gz" ak/
+          for f in dtbo.img dtb.img; do [ -f "$B/$f" ] && cp "$B/$f" ak/; done
+          rm -rf ak/.git ak/README.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-davinci
+          path: ak/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
